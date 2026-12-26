@@ -80,7 +80,7 @@ def call_ollama(prompt: str, image_b64: Optional[str] = None,
     return r.json()["message"]["content"]
 
 
-def transcribe(audio_b64: str) -> str:
+def transcribe(audio_b64: str, language: str = None) -> dict:
     global _whisper
     raw = base64.b64decode(audio_b64.split(",", 1)[-1])
     suffix = ".wav" if raw[:4] == b"RIFF" else ".webm"
@@ -91,8 +91,13 @@ def transcribe(audio_b64: str) -> str:
         if _whisper is None:
             from faster_whisper import WhisperModel
             _whisper = WhisperModel(WHISPER_MODEL, device="cpu")
-        segments, _info = _whisper.transcribe(path)
-        return " ".join(s.text.strip() for s in segments).strip()
+        kwargs = {"vad_filter": True}
+        if language and language != "auto":
+            kwargs["language"] = language
+        segments, info = _whisper.transcribe(path, **kwargs)
+        return {"transcript": " ".join(s.text.strip() for s in segments).strip(),
+                "language": getattr(info, "language", language or "auto"),
+                "language_probability": getattr(info, "language_probability", None)}
     finally:
         os.unlink(path)
 
@@ -176,6 +181,7 @@ class ReportRequest(BaseModel):
     audio_base64: Optional[str] = None
     image_base64: Optional[str] = None
     register: Optional[dict] = None
+    language: Optional[str] = None  # hi | te | en | auto
 
 
 class ReviewRequest(BaseModel):
@@ -193,7 +199,7 @@ def api_transcribe(req: ReportRequest):
     if not req.audio_base64:
         raise HTTPException(400, "audio_base64 required")
     try:
-        return {"transcript": transcribe(req.audio_base64)}
+        return transcribe(req.audio_base64, req.language)
     except ImportError:
         raise HTTPException(503, "faster-whisper not installed: pip install faster-whisper")
     except Exception as e:
@@ -214,7 +220,7 @@ def api_extract(req: ReportRequest):
 def api_generate(req: ReportRequest):
     transcript = req.transcript or ""
     if req.audio_base64 and not transcript:
-        transcript = transcribe(req.audio_base64)
+        transcript = transcribe(req.audio_base64, req.language)["transcript"]
     register = req.register or {}
     if req.image_base64 and not register:
         register = extract_register(req.image_base64)

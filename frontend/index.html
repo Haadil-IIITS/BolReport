@@ -21,6 +21,10 @@ table{border-collapse:collapse}td{padding:4px 10px 4px 0;vertical-align:top}
 <label>Worker name</label><input id="worker" value="Meena (ASHA)">
 <label>Voice note transcript (or record/upload audio below)</label>
 <textarea id="transcript" rows="3" placeholder="Aaj Sunita ke ghar gayi, BP 150/95 hai, dawai kal se band hai, parso phir check karna hai"></textarea>
+<label>Voice note language</label>
+<select id="language"><option value="auto">Auto-detect</option><option value="hi">Hindi / Hinglish</option><option value="te">Telugu</option><option value="en">English</option></select>
+<label>Record voice note</label>
+<p><button type="button" id="recBtn" onclick="toggleRecord()">● Record</button> <span id="recStatus"></span></p>
 <label>Audio file (optional)</label><input type="file" id="audio" accept="audio/*">
 <label>Register / form photo (optional)</label><input type="file" id="photo" accept="image/*">
 <p><button onclick="generate()">Generate report</button> <span id="status"></span></p></div>
@@ -34,14 +38,32 @@ table{border-collapse:collapse}td{padding:4px 10px 4px 0;vertical-align:top}
 
 <script>
 mermaid.initialize({startOnLoad:false,theme:'neutral',look:'handDrawn'});
-let currentId=null;
+let currentId=null,recordedAudio=null,mediaRecorder=null,recChunks=[];
+async function toggleRecord(){
+ const btn=document.getElementById('recBtn'),st=document.getElementById('recStatus');
+ if(mediaRecorder&&mediaRecorder.state==='recording'){mediaRecorder.stop();return;}
+ const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+ mediaRecorder=new MediaRecorder(stream);recChunks=[];
+ mediaRecorder.ondataavailable=e=>recChunks.push(e.data);
+ mediaRecorder.onstop=()=>{stream.getTracks().forEach(t=>t.stop());
+  const blob=new Blob(recChunks,{type:mediaRecorder.mimeType});
+  const r=new FileReader();r.onload=async()=>{recordedAudio=r.result;st.textContent='Recorded ✓ transcribing…';
+   const resp=await fetch('/transcribe',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({audio_base64:recordedAudio,language:document.getElementById('language').value})});
+   const d=await resp.json();
+   if(resp.ok){document.getElementById('transcript').value=d.transcript;
+    st.textContent='Transcribed ('+(d.language||'')+') ✓ edit if needed, then Generate';}
+   else st.textContent='Transcription error: '+(d.detail||resp.status);};
+  r.readAsDataURL(blob);btn.textContent='● Record';};
+ mediaRecorder.start();btn.textContent='■ Stop';st.textContent='Recording… speak in Hindi/Telugu/English mix';
+}
 const readFile=id=>new Promise(res=>{const f=document.getElementById(id).files[0];
  if(!f)return res(null);const r=new FileReader();r.onload=()=>res(r.result);r.readAsDataURL(f);});
 async function generate(){
  const st=document.getElementById('status');st.textContent='Generating…';
  const body={worker:document.getElementById('worker').value,
   transcript:document.getElementById('transcript').value||null,
-  audio_base64:await readFile('audio'),image_base64:await readFile('photo')};
+  audio_base64:recordedAudio||await readFile('audio'),image_base64:await readFile('photo'),language:document.getElementById('language').value};
  const r=await fetch('/generate-report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  const d=await r.json();
  if(!r.ok){st.textContent='Error: '+(d.detail||r.status);return;}

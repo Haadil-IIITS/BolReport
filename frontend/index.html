@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ramble — Just ramble. We'll report it.</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;background:#faf7f2;color:#222}
+h1{margin-bottom:2px}.tag{color:#666;margin-top:0}
+.card{background:#fff;border:1px solid #e3ddd2;border-radius:12px;padding:16px;margin:14px 0}
+label{display:block;font-weight:600;margin:10px 0 4px}
+textarea,input{width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;box-sizing:border-box}
+button{background:#1d6f42;color:#fff;border:0;padding:10px 18px;border-radius:8px;cursor:pointer;font-size:15px}
+button.secondary{background:#555}.flag{background:#fde8e8;border:1px solid #e57373;padding:8px;border-radius:8px;margin:6px 0}
+.missing{color:#b26a00}.consent{background:#fff8e1;border:1px solid #e0c97a;padding:10px;border-radius:8px}
+table{border-collapse:collapse}td{padding:4px 10px 4px 0;vertical-align:top}
+</style></head><body>
+<h1>Ramble</h1><p class="tag">Just ramble. We'll report it. · AI for Every Worker</p>
+
+<div class="card"><h2>1. Speak &amp; Show</h2>
+<p class="consent">Consent: recording is made only when the worker chooses to record, for creating their report. Nothing is submitted anywhere without supervisor approval.</p>
+<label>Worker name</label><input id="worker" value="Meena (ASHA)">
+<label>Voice note transcript (or record/upload audio below)</label>
+<textarea id="transcript" rows="3" placeholder="Aaj Sunita ke ghar gayi, BP 150/95 hai, dawai kal se band hai, parso phir check karna hai"></textarea>
+<label>Audio file (optional)</label><input type="file" id="audio" accept="audio/*">
+<label>Register / form photo (optional)</label><input type="file" id="photo" accept="image/*">
+<p><button onclick="generate()">Generate report</button> <span id="status"></span></p></div>
+
+<div class="card" id="resultCard" style="display:none"><h2>2. Generated report (draft)</h2>
+<div id="result"></div><div id="diagram"></div>
+<h3>3. Supervisor review</h3>
+<button onclick="review('approved')">Approve</button>
+<button class="secondary" onclick="review('rejected')">Reject</button>
+<span id="reviewStatus"></span></div>
+
+<script>
+mermaid.initialize({startOnLoad:false,theme:'neutral',look:'handDrawn'});
+let currentId=null;
+const readFile=id=>new Promise(res=>{const f=document.getElementById(id).files[0];
+ if(!f)return res(null);const r=new FileReader();r.onload=()=>res(r.result);r.readAsDataURL(f);});
+async function generate(){
+ const st=document.getElementById('status');st.textContent='Generating…';
+ const body={worker:document.getElementById('worker').value,
+  transcript:document.getElementById('transcript').value||null,
+  audio_base64:await readFile('audio'),image_base64:await readFile('photo')};
+ const r=await fetch('/generate-report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const d=await r.json();
+ if(!r.ok){st.textContent='Error: '+(d.detail||r.status);return;}
+ currentId=d.id;st.textContent='';
+ const rep=d.report;
+ let h='<table>';
+ for(const k of ['person','location','finding','issue','action_taken','next_step','next_step_when','escalate_to'])
+   h+=`<tr><td><b>${k.replaceAll('_',' ')}</b></td><td class="${rep[k]==='not stated'?'missing':''}">${rep[k]}</td></tr>`;
+ h+='</table>';
+ if(rep.key_values?.length)h+='<p><b>Key values:</b> '+rep.key_values.join(', ')+'</p>';
+ for(const f of rep.red_flags||[])h+=`<div class="flag">⚠ ${f.type}: ${f.value} — ${f.action}</div>`;
+ if(rep.missing_fields?.length)h+=`<p class="missing">Missing (flagged, not guessed): ${rep.missing_fields.join(', ')}</p>`;
+ h+='<p><b>Checklist:</b></p><ul>'+(rep.checklist||[]).map(c=>`<li>${c}</li>`).join('')+'</ul>';
+ document.getElementById('result').innerHTML=h;
+ document.getElementById('resultCard').style.display='block';
+ const dg=document.getElementById('diagram');
+ try{const {svg}=await mermaid.render('dg'+Date.now(),rep.diagram);dg.innerHTML=svg;}
+ catch(e){dg.innerHTML='<pre>'+rep.diagram+'</pre>';}
+}
+async function review(status){
+ const r=await fetch(`/reports/${currentId}/review`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status})});
+ const d=await r.json();
+ document.getElementById('reviewStatus').textContent=r.ok?('Status: '+d.status):('Error: '+(d.detail||r.status));
+}
+</script></body></html>

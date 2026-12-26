@@ -23,7 +23,7 @@ from pydantic import BaseModel
 
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 OLLAMA_MODEL = os.environ.get("OLLAMA_VISION_MODEL", "qwen3.8:27b")
-WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "tiny")
+WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
 DB_PATH = os.path.join(os.path.dirname(__file__), "ramble.db")
 FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")
 

@@ -94,7 +94,19 @@ def transcribe(audio_b64: str, language: str = None) -> dict:
         kwargs = {"vad_filter": True}
         if language and language != "auto":
             kwargs["language"] = language
-        segments, info = _whisper.transcribe(path, **kwargs)
+        try:
+            segments, info = _whisper.transcribe(path, **kwargs)
+            segments = list(segments)
+        except TypeError:
+            # PyAV/faster-whisper version mismatch on some containers:
+            # decode 16kHz mono WAV ourselves and pass raw samples.
+            import wave as _wave
+            import numpy as _np
+            with _wave.open(path) as w:
+                frames = w.readframes(w.getnframes())
+                audio = _np.frombuffer(frames, dtype=_np.int16).astype(_np.float32) / 32768.0
+            segments, info = _whisper.transcribe(audio, **kwargs)
+            segments = list(segments)
         return {"transcript": " ".join(s.text.strip() for s in segments).strip(),
                 "language": getattr(info, "language", language or "auto"),
                 "language_probability": getattr(info, "language_probability", None)}

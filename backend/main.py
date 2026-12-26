@@ -23,7 +23,7 @@ from pydantic import BaseModel
 
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 OLLAMA_MODEL = os.environ.get("OLLAMA_VISION_MODEL", "qwen3.8:27b")
-WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
+WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
 DB_PATH = os.path.join(os.path.dirname(__file__), "ramble.db")
 FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")
 
@@ -91,7 +91,7 @@ def transcribe(audio_b64: str, language: str = None) -> dict:
         if _whisper is None:
             from faster_whisper import WhisperModel
             _whisper = WhisperModel(WHISPER_MODEL, device="cpu")
-        kwargs = {"vad_filter": True}
+        kwargs = {"vad_filter": True, "beam_size": 5, "initial_prompt": "ASHA worker report, Hindi Telugu English mix, BP, dawai, bukhar, parso, ghar gayi."}
         if language and language != "auto":
             kwargs["language"] = language
         try:

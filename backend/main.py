@@ -73,7 +73,7 @@ def call_ollama(prompt: str, image_b64: Optional[str] = None,
     r = requests.post(
         f"{OLLAMA_HOST}/api/chat",
         json={"model": resolve_model(), "messages": [msg], "stream": False,
-              "think": False, "options": {"num_predict": num_predict}},
+              "think": False, "keep_alive": "30m", "options": {"num_predict": num_predict, "temperature": 0.2}},
         timeout=timeout,
     )
     r.raise_for_status()
@@ -158,7 +158,7 @@ issue, action_taken, next_step, next_step_when, escalate_to.
 Transcript: {transcript}
 Register: {json.dumps(register)}
 """
-    text = call_ollama(prompt, num_predict=600)
+    text = call_ollama(prompt, num_predict=350)
     m = re.search(r"\{.*\}", text, re.S)
     report = {}
     if m:

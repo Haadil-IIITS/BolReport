@@ -136,14 +136,14 @@ def extract_register(image_b64: str) -> dict:
 def red_flags(transcript: str, register: dict) -> list:
     flags = []
     text = transcript.lower()
-    bp = re.search(r"(\d{2,3})\s*/\s*(\d{2,3})", transcript)
+    bp = re.search(r"(\d{2,3})\s*(?:/|by|बाय|x)\s*(\d{2,3})", text)
     if bp and (int(bp.group(1)) >= 140 or int(bp.group(2)) >= 90):
         flags.append({"type": "high_bp", "value": f"{bp.group(1)}/{bp.group(2)}",
                       "action": "Escalate to supervisor / medical officer"})
-    if re.search(r"dawai.*band|medicine.*stop|missed.*dose|dawa.*nahi", text):
+    if re.search(r"dawai.*band|medicine.*stop|missed.*dose|dawa.*nahi|दवाई.*(बंद|बंध|नहीं)|दवा.*(बंद|बंध|नहीं)|mandulu.*aap|మందులు.*ఆప", text):
         flags.append({"type": "medication_gap", "value": "medication stopped/missed",
                       "action": "Counsel and re-check within 2 days"})
-    if re.search(r"bukhar|fever|temperature", text):
+    if re.search(r"bukhar|fever|temperature|बुखार|jwaram|జ్వరం", text):
         flags.append({"type": "fever", "value": "fever reported",
                       "action": "Refer for examination"})
     return flags
@@ -155,6 +155,7 @@ def generate_report(transcript: str, register: dict, worker: str) -> dict:
 Never invent values. If a field is not supported, set it to "not stated".
 Return ONLY JSON with keys: person, location, finding, key_values (list of strings),
 issue, action_taken, next_step, next_step_when, escalate_to.
+Transcript may be Hindi/Telugu/English code-mixed (Roman or native script). Glossary: ee roju=today, intiki vellanu=went to house, mandulu=medicine, aapesindi=stopped, ellundi=day after tomorrow, malli=again, check cheyyali=must check, aaj=today, ghar gayi=went home, dawai=medicine, band=stopped, parso=day after tomorrow. Person is only the person's name, never include time words like ee roju/aaj.
 
 Transcript: {transcript}
 Register: {json.dumps(register)}

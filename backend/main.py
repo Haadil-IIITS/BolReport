@@ -46,34 +46,34 @@ def _db():
     return conn
 
 
-def resolve_model() -> str:
-    """Use configured model if pulled, else fall back to an installed one."""
-    global _resolved_model
-    if _resolved_model:
-        return _resolved_model
+def _installed_models():
     try:
         tags = requests.get(f"{OLLAMA_HOST}/api/tags", timeout=5).json()
-        names = [m["name"] for m in tags.get("models", [])]
+        return [(m["name"], m.get("size", 0)) for m in tags.get("models", [])]
     except Exception:
-        return OLLAMA_MODEL
+        return []
+
+
+def resolve_model(mode: str = "full") -> str:
+    """full = configured model; light = smallest installed model (low-resource)."""
+    models = _installed_models()
+    names = [n for n, _ in models]
+    if mode == "light" and models:
+        return min(models, key=lambda x: x[1])[0]
     if OLLAMA_MODEL in names:
-        _resolved_model = OLLAMA_MODEL
-    else:
-        pref = [n for n in names if "qwen" in n.lower()] or names
-        _resolved_model = pref[0] if pref else OLLAMA_MODEL
-        if _resolved_model != OLLAMA_MODEL:
-            print(f"Ollama model '{OLLAMA_MODEL}' not pulled; using '{_resolved_model}'")
-    return _resolved_model
+        return OLLAMA_MODEL
+    pref = [n for n in names if "qwen" in n.lower()] or names
+    return pref[0] if pref else OLLAMA_MODEL
 
 
 def call_ollama(prompt: str, image_b64: Optional[str] = None,
-                num_predict: int = 700, timeout: int = 300) -> str:
+                num_predict: int = 700, timeout: int = 300, mode: str = "full") -> str:
     msg = {"role": "user", "content": prompt}
     if image_b64:
         msg["images"] = [image_b64.split(",", 1)[-1]]
     r = requests.post(
         f"{OLLAMA_HOST}/api/chat",
-        json={"model": resolve_model(), "messages": [msg], "stream": False,
+        json={"model": resolve_model(mode), "messages": [msg], "stream": False,
               "think": False, "keep_alive": "30m", "options": {"num_predict": num_predict, "temperature": 0.2}},
         timeout=timeout,
     )
@@ -115,14 +115,14 @@ def transcribe(audio_b64: str, language: str = None) -> dict:
         os.unlink(path)
 
 
-def extract_register(image_b64: str) -> dict:
+def extract_register(image_b64: str, mode: str = "full") -> dict:
     prompt = (
         "Read this register/form photo verbatim. Return ONLY JSON with keys: "
         "person_name, location, date, previous_values (list of strings), "
         "other_fields (object). Use null for anything not visible. "
         "Preserve exact values, do not infer."
     )
-    text = call_ollama(prompt, image_b64, num_predict=500)
+    text = call_ollama(prompt, image_b64, num_predict=500, mode=mode)
     m = re.search(r"\{.*\}", text, re.S)
     if not m:
         return {"raw": text}
@@ -149,7 +149,7 @@ def red_flags(transcript: str, register: dict) -> list:
     return flags
 
 
-def generate_report(transcript: str, register: dict, worker: str) -> dict:
+def generate_report(transcript: str, register: dict, worker: str, mode: str = "full") -> dict:
     flags = red_flags(transcript, register)
     prompt = f"""Create a structured frontline-worker report ONLY from the transcript and register data below.
 Never invent values. If a field is not supported, set it to "not stated".
@@ -160,7 +160,7 @@ Transcript may be Hindi/Telugu/English code-mixed (Roman or native script). Glos
 Transcript: {transcript}
 Register: {json.dumps(register)}
 """
-    text = call_ollama(prompt, num_predict=350)
+    text = call_ollama(prompt, num_predict=350, mode=mode)
     m = re.search(r"\{.*\}", text, re.S)
     report = {}
     if m:
@@ -173,6 +173,8 @@ Register: {json.dumps(register)}
         report.setdefault(k, "not stated")
     report.setdefault("key_values", [])
     report["worker"] = worker
+    report["mode"] = mode
+    report["model"] = resolve_model(mode)
     report["red_flags"] = flags
     report["missing_fields"] = [k for k, v in report.items()
                                  if v == "not stated"]
@@ -196,6 +198,7 @@ class ReportRequest(BaseModel):
     image_base64: Optional[str] = None
     register: Optional[dict] = None
     language: Optional[str] = None  # hi | te | en | auto
+    mode: str = "full"  # full | light (smallest installed model)
 
 
 class ReviewRequest(BaseModel):
@@ -205,7 +208,7 @@ class ReviewRequest(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model": resolve_model()}
+    return {"status": "ok", "model": resolve_model(), "light_model": resolve_model("light"), "installed_models": [n for n, _ in _installed_models()]}
 
 
 @app.post("/transcribe")
@@ -225,7 +228,7 @@ def api_extract(req: ReportRequest):
     if not req.image_base64:
         raise HTTPException(400, "image_base64 required")
     try:
-        return {"register": extract_register(req.image_base64)}
+        return {"register": extract_register(req.image_base64, req.mode), "mode": req.mode, "model": resolve_model(req.mode)}
     except Exception as e:
         raise HTTPException(503, f"vision extraction failed (is Ollama running?): {e}")
 
@@ -237,11 +240,11 @@ def api_generate(req: ReportRequest):
         transcript = transcribe(req.audio_base64, req.language)["transcript"]
     register = req.register or {}
     if req.image_base64 and not register:
-        register = extract_register(req.image_base64)
+        register = extract_register(req.image_base64, req.mode)
     if not transcript and not register:
         raise HTTPException(400, "provide transcript/audio and/or register/image")
     try:
-        report = generate_report(transcript, register, req.worker)
+        report = generate_report(transcript, register, req.worker, req.mode)
     except Exception as e:
         raise HTTPException(503, f"report generation failed (is Ollama running?): {e}")
     conn = _db()

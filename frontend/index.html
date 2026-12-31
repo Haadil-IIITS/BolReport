@@ -22,11 +22,12 @@ table{border-collapse:collapse}td{padding:4px 10px 4px 0;vertical-align:top}
 <label>Voice note transcript (or record/upload audio below)</label>
 <textarea id="transcript" rows="3" placeholder="Aaj Sunita ke ghar gayi, BP 150/95 hai, dawai kal se band hai, parso phir check karna hai"></textarea>
 <label>Voice note language</label>
+<label>Mode</label><select id="mode"><option value="full">Full accuracy</option><option value="light">Fast / low-resource</option></select>
 <select id="language"><option value="auto">Auto-detect</option><option value="hi">Hindi / Hinglish</option><option value="te">Telugu</option><option value="en">English</option></select>
 <label>Record voice note</label>
 <p><button type="button" id="recBtn" onclick="toggleRecord()">● Record</button> <span id="recStatus"></span></p>
-<label>Audio file (optional)</label><input type="file" id="audio" accept="audio/*">
 <label>Register / form photo (optional)</label><input type="file" id="photo" accept="image/*">
+<label>Audio file (optional)</label><input type="file" id="audio" accept="audio/*">
 <p><button onclick="generate()">Generate report</button> <span id="status"></span></p></div>
 
 <div class="card" id="resultCard" style="display:none"><h2>2. Generated report (draft)</h2>
@@ -86,7 +87,7 @@ async function generate(){
  const st=document.getElementById('status');st.textContent='Generating…';
  const body={worker:document.getElementById('worker').value,
   transcript:document.getElementById('transcript').value||null,
-  audio_base64:recordedAudio||await readFile('audio'),image_base64:await readFile('photo'),language:document.getElementById('language').value};
+  audio_base64:recordedAudio||await readFile('audio'),image_base64:await readFile('photo'),language:document.getElementById('language').value,mode:document.getElementById('mode').value};
  const r=await fetch('/generate-report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  const d=await r.json();
  if(!r.ok){st.textContent='Error: '+(d.detail||r.status);return;}
